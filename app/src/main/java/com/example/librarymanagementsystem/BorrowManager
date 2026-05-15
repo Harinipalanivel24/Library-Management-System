@@ -1,0 +1,108 @@
+package com.example.librarymanagementsystem
+
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
+import java.util.Calendar
+import java.util.Date
+
+data class BorrowRecord(
+    val id: String = "",
+    val bookId: String = "",
+    val userId: String = "",
+    val bookTitle: String = "",
+    val bookAuthor: String = "",
+    val borrowDate: Date? = null,
+    val dueDate: Date? = null,
+    val returnDate: Date? = null,
+    val status: String = "borrowed"  // "borrowed", "returned", "overdue"
+)
+
+class BorrowManager {
+
+    private val db = FirebaseFirestore.getInstance()
+    private val auth = FirebaseAuth.getInstance()
+
+    fun borrowBook(
+        bookId: String,
+        bookTitle: String,
+        bookAuthor: String,
+        borrowDays: Int = 14,
+        onSuccess: (String) -> Unit,
+        onFailure: (String) -> Unit
+    ) {
+        val userId = auth.currentUser?.uid ?: return
+
+        val borrowDate = Date()
+        val calendar = Calendar.getInstance()
+        calendar.time = borrowDate
+        calendar.add(Calendar.DAY_OF_YEAR, borrowDays)
+        val dueDate = calendar.time
+
+        val record = hashMapOf(
+            "bookId" to bookId,
+            "userId" to userId,
+            "bookTitle" to bookTitle,
+            "bookAuthor" to bookAuthor,
+            "borrowDate" to FieldValue.serverTimestamp(),
+            "dueDate" to dueDate,
+            "returnDate" to null,
+            "status" to "borrowed"
+        )
+
+        db.collection("borrows").add(record)
+            .addOnSuccessListener { docRef ->
+                onSuccess("Book borrowed! Due: ${android.text.format.DateFormat.getDateFormat(null).format(dueDate)}")
+            }
+            .addOnFailureListener { e ->
+                onFailure(e.message ?: "Failed to borrow")
+            }
+    }
+
+    fun returnBook(
+        borrowId: String,
+        onSuccess: () -> Unit,
+        onFailure: (String) -> Unit
+    ) {
+        db.collection("borrows").document(borrowId)
+            .update(
+                mapOf(
+                    "returnDate" to FieldValue.serverTimestamp(),
+                    "status" to "returned"
+                )
+            )
+            .addOnSuccessListener { onSuccess() }
+            .addOnFailureListener { e -> onFailure(e.message ?: "Failed to return") }
+    }
+
+    fun getUserBorrows(onResult: (List<BorrowRecord>) -> Unit) {
+        val userId = auth.currentUser?.uid ?: return
+
+        db.collection("borrows")
+            .whereEqualTo("userId", userId)
+            .orderBy("borrowDate", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, _ ->
+                val records = snapshot?.documents?.mapNotNull { doc ->
+                    val record = doc.toObject(BorrowRecord::class.java)?.copy(id = doc.id)
+                    // Auto-mark as overdue
+                    record?.let {
+                        if (it.status == "borrowed" && it.dueDate != null && it.dueDate.before(Date())) {
+                            db.collection("borrows").document(it.id)
+                                .update("status", "overdue")
+                            it.copy(status = "overdue")
+                        } else it
+                    }
+                } ?: emptyList()
+                onResult(records)
+            }
+    }
+
+    fun getActiveBorrowCount(onResult: (Int) -> Unit) {
+        val userId = auth.currentUser?.uid ?: return
+        db.collection("borrows")
+            .whereEqualTo("userId", userId)
+            .whereEqualTo("status", "borrowed")
+            .get()
+            .addOnSuccessListener { onResult(it.size()) }
+    }
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1060940510144",
+    "project_id": "library-management-harini",
+    "storage_bucket": "library-management-harini.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1060940510144:android:71b3f09c0601bd4c2ace25",
+        "android_client_info": {
+          "package_name": "com.example.librarymanagementsystem"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAp7RBmSE4dgJFlv5ImbfSnUt3vW5PEEak"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

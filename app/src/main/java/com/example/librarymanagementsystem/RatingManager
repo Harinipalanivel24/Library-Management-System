@@ -1,0 +1,86 @@
+package com.example.librarymanagementsystem
+
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FieldValue
+import java.util.Date
+
+data class Review(
+    val id: String = "",
+    val bookId: String = "",
+    val userId: String = "",
+    val userName: String = "",
+    val rating: Int = 0,
+    val comment: String = "",
+    val timestamp: Date? = null
+)
+
+class RatingManager {
+
+    private val db = FirebaseFirestore.getInstance()
+    private val auth = FirebaseAuth.getInstance()
+
+    fun submitReview(
+        bookId: String,
+        rating: Int,
+        comment: String,
+        onSuccess: () -> Unit,
+        onFailure: (String) -> Unit
+    ) {
+        val userId = auth.currentUser?.uid ?: return
+        val userName = auth.currentUser?.email ?: "Anonymous"
+
+        val review = hashMapOf(
+            "bookId" to bookId,
+            "userId" to userId,
+            "userName" to userName,
+            "rating" to rating,
+            "comment" to comment,
+            "timestamp" to FieldValue.serverTimestamp()
+        )
+
+        // Save review
+        db.collection("reviews").add(review)
+            .addOnSuccessListener {
+                // Update book's average rating
+                updateAverageRating(bookId, rating, onSuccess, onFailure)
+            }
+            .addOnFailureListener { e ->
+                onFailure(e.message ?: "Failed to submit review")
+            }
+    }
+
+    private fun updateAverageRating(
+        bookId: String,
+        newRating: Int,
+        onSuccess: () -> Unit,
+        onFailure: (String) -> Unit
+    ) {
+        val bookRef = db.collection("books").document(bookId)
+
+        db.runTransaction { transaction ->
+            val snapshot = transaction.get(bookRef)
+            val currentAvg = snapshot.getDouble("averageRating") ?: 0.0
+            val currentCount = snapshot.getLong("ratingCount") ?: 0L
+
+            val newCount = currentCount + 1
+            val newAvg = ((currentAvg * currentCount) + newRating) / newCount
+
+            transaction.update(bookRef, "averageRating", newAvg)
+            transaction.update(bookRef, "ratingCount", newCount)
+        }.addOnSuccessListener { onSuccess() }
+            .addOnFailureListener { e -> onFailure(e.message ?: "Error") }
+    }
+
+    fun getReviews(bookId: String, onResult: (List<Review>) -> Unit) {
+        db.collection("reviews")
+            .whereEqualTo("bookId", bookId)
+            .orderBy("timestamp", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .addSnapshotListener { snapshot, _ ->
+                val reviews = snapshot?.documents?.mapNotNull { doc ->
+                    doc.toObject(Review::class.java)?.copy(id = doc.id)
+                } ?: emptyList()
+                onResult(reviews)
+            }
+    }
+}
